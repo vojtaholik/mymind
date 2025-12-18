@@ -1,6 +1,6 @@
 # mymind
 
-Personal second-brain tool with semantic search. Save links, search by meaning, retrieve later.
+Personal second-brain tool with semantic search. Save bookmarks, notes, images — search by meaning, retrieve later.
 
 ## Architecture
 
@@ -14,31 +14,84 @@ Personal second-brain tool with semantic search. Save links, search by meaning, 
 └─────────────────────┘     │                  │
                             │  pglite+pgvector │
 ┌─────────────────────┐     │   (local db)     │
-│   Voyage Embeddings │◀────┤                  │
+│  OpenAI Embeddings  │◀────┤                  │
 └─────────────────────┘     └──────────────────┘
 ```
 
 ## Setup
 
+### 1. Clone and Install
+
 ```bash
-# Install dependencies
+git clone <repo>
+cd mymind
 bun install
+```
 
-# Set your Voyage API key (get one at voyageai.com)
-export VOYAGE_API_KEY="your-key-here"
+### 2. API Keys
 
-# Run the web UI
+Create a `.env.local` file:
+
+```bash
+# Required - OpenAI API key for embeddings
+# Get one at: https://platform.openai.com/api-keys
+OPENAI_API_KEY=sk-...
+
+# Required - Anthropic API key for chat & summarization
+# Get one at: https://console.anthropic.com/settings/keys
+ANTHROPIC_API_KEY=sk-ant-...
+
+# Optional - Port for dev server (defaults to 3000)
+PORT=3000
+```
+
+### 3. Run
+
+```bash
 bun dev
+# Opens http://localhost:3000
 ```
 
 ## Usage
 
-### With Claude Code
+### Web UI
 
-The killer feature: use Claude as your interface to save and search bookmarks.
+The web UI provides:
+
+- Semantic search across all items
+- Browse recent saves
+- Filter by tags and type (bookmarks, notes, images)
+- Preview content and screenshots
+
+### CLI
 
 ```bash
-# One-liner to save a bookmark
+# Save a bookmark
+bun cli/mymind.ts save_bookmark '{"url":"https://example.com","tags":["dev"]}'
+
+# Save a note
+bun cli/mymind.ts save_note '{"content":"Remember this idea","tags":["thoughts"]}'
+
+# Search
+bun cli/mymind.ts search '{"query":"how to build APIs"}'
+
+# List items
+bun cli/mymind.ts list_items '{"limit":10,"tag":"dev"}'
+bun cli/mymind.ts list_items '{"type":"note"}'
+
+# Add tags
+bun cli/mymind.ts add_tags '{"url":"https://example.com","tags":["important"]}'
+
+# Delete
+bun cli/mymind.ts delete_item '{"url":"https://example.com"}'
+```
+
+### With Claude Code
+
+The killer feature: use Claude as your interface to save and search.
+
+```bash
+# One-liner to save
 claude --system-prompt "$(cat cli/system-prompt.md)" "Save https://example.com/article"
 
 # Search your mind
@@ -48,53 +101,34 @@ claude --system-prompt "$(cat cli/system-prompt.md)" "Find articles about TypeSc
 claude --system-prompt "$(cat cli/system-prompt.md)"
 ```
 
-### Direct CLI
+### Script Kit
 
-```bash
-# Save a bookmark
-bun cli/mymind.ts save_bookmark '{"url":"https://example.com","tags":["dev"]}'
+Global `cmd+shift+s` shortcut to save anything using [Script Kit](https://scriptkit.com):
 
-# Search
-bun cli/mymind.ts search '{"query":"how to build APIs"}'
+[![Install save-bookmark](https://img.shields.io/badge/Script%20Kit-Install-blue?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNMTIgMkM2LjQ3NzE1IDIgMiA2LjQ3NzE1IDIgMTJDMiAxNy41MjI4IDYuNDc3MTUgMjIgMTIgMjJDMTcuNTIyOCAyMiAyMiAxNy41MjI4IDIyIDEyQzIyIDYuNDc3MTUgMTcuNTIyOCAyIDEyIDJaIiBmaWxsPSIjZmZmIi8+PC9zdmc+)](https://scriptkit.com/api/new?name=save-bookmark&url=https://gist.githubusercontent.com/vojtaholik/48482d57fc5fdf3489189c56bb9d20e9/raw/6714e019a6894cd02be6581e2161b082c36cbf1d/save-bookmark.ts)
 
-# List bookmarks
-bun cli/mymind.ts list_bookmarks '{"limit":10,"tag":"dev"}'
-
-# Add tags
-bun cli/mymind.ts add_tags '{"url":"https://example.com","tags":["important"]}'
-
-# Delete
-bun cli/mymind.ts delete_bookmark '{"url":"https://example.com"}'
-```
-
-### Web UI
-
-```bash
-bun dev
-# Open http://localhost:3000
-```
-
-The web UI provides:
-
-- Semantic search across all bookmarks
-- Browse recent saves
-- Filter by tags
-- Preview content
+- **Browser focused** — bookmark current tab (Chrome, Arc, Safari, Brave, Edge)
+- **Finder focused** — save selected image files with AI description
+- **Clipboard URL** — bookmark a copied link
+- **Clipboard image** — save screenshots with AI description
+- **Clipboard text** — save as a note
 
 ## Skills
 
-| Skill             | Description                                     |
-| ----------------- | ----------------------------------------------- |
-| `save_bookmark`   | Save URL with auto-scraped metadata + embedding |
-| `search`          | Semantic search across bookmarks                |
-| `list_bookmarks`  | List recent/filtered bookmarks                  |
-| `add_tags`        | Tag a bookmark                                  |
-| `delete_bookmark` | Remove a bookmark                               |
+| Skill           | Description                                     |
+| --------------- | ----------------------------------------------- |
+| `save_bookmark` | Save URL with auto-scraped metadata + embedding |
+| `save_note`     | Save a text note with embedding                 |
+| `save_image`    | Save an image with optional description         |
+| `search`        | Semantic search across all items                |
+| `list_items`    | List recent/filtered items by type or tag       |
+| `add_tags`      | Tag an item                                     |
+| `delete_item`   | Remove an item                                  |
 
 ## How it Works
 
 1. **Save**: When you save a URL, the scraper extracts title, description, and main content using Mozilla's Readability
-2. **Embed**: The content is embedded using Voyage-3 (1024 dimensions) for semantic search
+2. **Embed**: Content is embedded using OpenAI's `text-embedding-3-small` (1536 dimensions)
 3. **Store**: Everything goes into a local pglite database with pgvector for vector similarity
 4. **Search**: Queries are embedded and matched against stored content using cosine similarity
 
@@ -104,16 +138,19 @@ The web UI provides:
 - **Framework**: Next.js 16 (App Router)
 - **Database**: pglite + pgvector (local, zero config)
 - **ORM**: Drizzle
-- **Embeddings**: Voyage-3 via Anthropic
-- **Scraping**: Mozilla Readability + linkedom
+- **Embeddings**: OpenAI `text-embedding-3-small`
+- **Scraping**: Mozilla Readability + linkedom + Puppeteer (screenshots)
 - **Validation**: Zod
 - **Styling**: Tailwind CSS 4
 
 ## Environment Variables
 
-| Variable         | Required | Description                   |
-| ---------------- | -------- | ----------------------------- |
-| `VOYAGE_API_KEY` | Yes      | API key for Voyage embeddings |
+| Variable            | Required | Description                               |
+| ------------------- | -------- | ----------------------------------------- |
+| `OPENAI_API_KEY`    | Yes      | API key for OpenAI embeddings             |
+| `ANTHROPIC_API_KEY` | Yes      | API key for Claude (chat & summarization) |
+| `PORT`              | No       | Dev server port (default: 3000)           |
+| `MYMIND_API_URL`    | No       | API base URL for CLI (default: localhost) |
 
 ## License
 
