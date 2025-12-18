@@ -18,6 +18,9 @@ Personal second-brain tool with semantic search. Save bookmarks, notes, images �
 └─────────────────────┘     └──────────────────┘
 ```
 
+<img width="1216" height="1090" alt="image" src="https://github.com/user-attachments/assets/f36d9d37-f78b-453b-b0f6-73a11e9713d8" />
+
+
 ## Setup
 
 ### 1. Clone and Install
