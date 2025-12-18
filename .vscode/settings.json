@@ -1,0 +1,4 @@
+{
+  "workbench.statusBar.visible": true,
+  "typescript.tsdk": "node_modules/typescript/lib"
+}

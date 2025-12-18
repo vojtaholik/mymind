@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+
+#local db
+.mymind-data/
+
+#scraped data (screenshots, images)
+/data/

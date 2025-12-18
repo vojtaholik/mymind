@@ -1,36 +1,120 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# mymind
 
-## Getting Started
+Personal second-brain tool with semantic search. Save links, search by meaning, retrieve later.
 
-First, run the development server:
+## Architecture
+
+```
+┌─────────────────────┐     ┌──────────────────┐
+│   Claude Code CLI   │────▶│     Skills       │
+└─────────────────────┘     └────────┬─────────┘
+                                     │
+┌─────────────────────┐              │
+│    Next.js Web UI   │────▶┌────────▼─────────┐
+└─────────────────────┘     │                  │
+                            │  pglite+pgvector │
+┌─────────────────────┐     │   (local db)     │
+│   Voyage Embeddings │◀────┤                  │
+└─────────────────────┘     └──────────────────┘
+```
+
+## Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
+# Install dependencies
+bun install
+
+# Set your Voyage API key (get one at voyageai.com)
+export VOYAGE_API_KEY="your-key-here"
+
+# Run the web UI
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Usage
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### With Claude Code
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The killer feature: use Claude as your interface to save and search bookmarks.
 
-## Learn More
+```bash
+# One-liner to save a bookmark
+claude --system-prompt "$(cat cli/system-prompt.md)" "Save https://example.com/article"
 
-To learn more about Next.js, take a look at the following resources:
+# Search your mind
+claude --system-prompt "$(cat cli/system-prompt.md)" "Find articles about TypeScript patterns"
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# Interactive mode
+claude --system-prompt "$(cat cli/system-prompt.md)"
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Direct CLI
 
-## Deploy on Vercel
+```bash
+# Save a bookmark
+bun cli/mymind.ts save_bookmark '{"url":"https://example.com","tags":["dev"]}'
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+# Search
+bun cli/mymind.ts search '{"query":"how to build APIs"}'
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# List bookmarks
+bun cli/mymind.ts list_bookmarks '{"limit":10,"tag":"dev"}'
+
+# Add tags
+bun cli/mymind.ts add_tags '{"url":"https://example.com","tags":["important"]}'
+
+# Delete
+bun cli/mymind.ts delete_bookmark '{"url":"https://example.com"}'
+```
+
+### Web UI
+
+```bash
+bun dev
+# Open http://localhost:3000
+```
+
+The web UI provides:
+
+- Semantic search across all bookmarks
+- Browse recent saves
+- Filter by tags
+- Preview content
+
+## Skills
+
+| Skill             | Description                                     |
+| ----------------- | ----------------------------------------------- |
+| `save_bookmark`   | Save URL with auto-scraped metadata + embedding |
+| `search`          | Semantic search across bookmarks                |
+| `list_bookmarks`  | List recent/filtered bookmarks                  |
+| `add_tags`        | Tag a bookmark                                  |
+| `delete_bookmark` | Remove a bookmark                               |
+
+## How it Works
+
+1. **Save**: When you save a URL, the scraper extracts title, description, and main content using Mozilla's Readability
+2. **Embed**: The content is embedded using Voyage-3 (1024 dimensions) for semantic search
+3. **Store**: Everything goes into a local pglite database with pgvector for vector similarity
+4. **Search**: Queries are embedded and matched against stored content using cosine similarity
+
+## Tech Stack
+
+- **Runtime**: Bun
+- **Framework**: Next.js 16 (App Router)
+- **Database**: pglite + pgvector (local, zero config)
+- **ORM**: Drizzle
+- **Embeddings**: Voyage-3 via Anthropic
+- **Scraping**: Mozilla Readability + linkedom
+- **Validation**: Zod
+- **Styling**: Tailwind CSS 4
+
+## Environment Variables
+
+| Variable         | Required | Description                   |
+| ---------------- | -------- | ----------------------------- |
+| `VOYAGE_API_KEY` | Yes      | API key for Voyage embeddings |
+
+## License
+
+MIT

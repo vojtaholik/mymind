@@ -3,23 +3,38 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "dotenv -- sh -c '(sleep 1 && open http://localhost:$PORT) & next dev'",
     "build": "next build",
     "start": "next start",
     "lint": "biome check",
-    "format": "biome format --write"
+    "format": "biome format --write",
+    "cli": "bun cli/mymind.ts",
+    "cli:help": "bun cli/mymind.ts --help",
+    "cli:schemas": "bun cli/mymind.ts --schemas"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.71.2",
+    "@electric-sql/pglite": "^0.3.14",
+    "@mozilla/readability": "^0.6.0",
+    "drizzle-orm": "^0.45.1",
+    "jsdom": "^27.3.0",
+    "linkedom": "^0.18.12",
+    "nanoid": "^5.1.6",
     "next": "16.0.10",
+    "puppeteer": "^24.33.0",
     "react": "19.2.1",
-    "react-dom": "19.2.1"
+    "react-dom": "19.2.1",
+    "zod": "^4.2.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.0",
     "@tailwindcss/postcss": "^4",
+    "@types/jsdom": "^27.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "dotenv-cli": "^11.0.0",
+    "drizzle-kit": "^0.31.8",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
