@@ -6,8 +6,7 @@ import { SearchInput } from "@/components/search-input";
 import { EmptyState } from "@/components/empty-state";
 import { Logo } from "@/components/logo";
 import { ChatModal } from "@/components/chat-modal";
-import { EditItemModal } from "@/components/edit-item-modal";
-import { PreviewItemModal } from "@/components/preview-item-modal";
+import { ItemModal } from "@/components/item-modal";
 
 type ItemType = "bookmark" | "note" | "image";
 
@@ -41,8 +40,10 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [isSearchMode, setIsSearchMode] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<Item | null>(null);
-  const [previewingItem, setPreviewingItem] = useState<Item | null>(null);
+  const [selectedItem, setSelectedItem] = useState<Item | null>(null);
+  const [selectedItemMode, setSelectedItemMode] = useState<"view" | "edit">(
+    "view"
+  );
 
   // Keyboard shortcut for chat (Cmd+K)
   useEffect(() => {
@@ -138,9 +139,9 @@ export default function Home() {
       const data = await res.json();
       if (data.success) {
         setItems((prev) => prev.filter((item) => item.id !== itemId));
-        // Close preview if the deleted item was being previewed
-        if (previewingItem?.id === itemId) {
-          setPreviewingItem(null);
+        // Close modal if the deleted item was selected
+        if (selectedItem?.id === itemId) {
+          setSelectedItem(null);
         }
       }
     } catch (error) {
@@ -149,36 +150,25 @@ export default function Home() {
   };
 
   const handleEdit = (item: Item) => {
-    setEditingItem(item);
+    setSelectedItem(item);
+    setSelectedItemMode("edit");
   };
 
   const handlePreview = (item: Item) => {
-    setPreviewingItem(item);
+    setSelectedItem(item);
+    setSelectedItemMode("view");
   };
 
   const handleSaveEdit = (updatedItem: Item) => {
     setItems((prev) =>
       prev.map((item) => (item.id === updatedItem.id ? updatedItem : item))
     );
-    // Update previewing item if it was the one being edited
-    if (previewingItem?.id === updatedItem.id) {
-      setPreviewingItem(updatedItem);
-    }
   };
 
-  // Transition from preview to edit
-  const handleEditFromPreview = () => {
-    if (previewingItem) {
-      setEditingItem(previewingItem);
-      setPreviewingItem(null);
-    }
-  };
-
-  // Delete from preview
-  const handleDeleteFromPreview = () => {
-    if (previewingItem) {
-      handleDelete(previewingItem.id);
-      setPreviewingItem(null);
+  const handleDeleteFromModal = () => {
+    if (selectedItem) {
+      handleDelete(selectedItem.id);
+      setSelectedItem(null);
     }
   };
 
@@ -265,24 +255,15 @@ export default function Home() {
       {/* Chat modal */}
       <ChatModal isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
 
-      {/* Preview item modal */}
-      {previewingItem && (
-        <PreviewItemModal
-          item={previewingItem}
-          isOpen={!!previewingItem}
-          onClose={() => setPreviewingItem(null)}
-          onEdit={handleEditFromPreview}
-          onDelete={handleDeleteFromPreview}
-        />
-      )}
-
-      {/* Edit item modal */}
-      {editingItem && (
-        <EditItemModal
-          item={editingItem}
-          isOpen={!!editingItem}
-          onClose={() => setEditingItem(null)}
+      {/* Item modal (view + edit) */}
+      {selectedItem && (
+        <ItemModal
+          item={selectedItem}
+          isOpen={!!selectedItem}
+          onClose={() => setSelectedItem(null)}
           onSave={handleSaveEdit}
+          onDelete={handleDeleteFromModal}
+          initialMode={selectedItemMode}
         />
       )}
     </div>

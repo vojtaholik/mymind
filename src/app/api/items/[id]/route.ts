@@ -13,6 +13,7 @@ const SCREENSHOTS_DIR = join(DATA_DIR, "screenshots");
 const UpdateItemSchema = z.object({
   title: z.string().optional(),
   description: z.string().optional(),
+  url: z.string().url().optional(),
   notes: z.string().optional(),
   tags: z.array(z.string()).optional(),
   // For screenshot replacement - base64 encoded image
@@ -65,6 +66,7 @@ export async function PATCH(
       const updateData: {
         title?: string;
         description?: string;
+        url?: string;
         metadata?: ItemMetadata;
         updatedAt: Date;
       } = {
@@ -77,6 +79,10 @@ export async function PATCH(
 
       if (updates.description !== undefined) {
         updateData.description = updates.description;
+      }
+
+      if (updates.url !== undefined) {
+        updateData.url = updates.url;
       }
 
       // Handle metadata updates (notes, screenshot)
