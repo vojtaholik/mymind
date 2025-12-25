@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { defineSkill, type SkillResult } from "./types";
 import { withDb } from "../db/client";
 import { items, tags, itemTags } from "../db/schema";
+import { regenerateEmbedding } from "../lib/embeddings";
 
 const AddTagsParamsSchema = z
   .object({
@@ -34,7 +35,7 @@ export const addTags = defineSkill({
 
   async execute(params: AddTagsParams): Promise<SkillResult<AddTagsResult>> {
     try {
-      return await withDb(async ({ db }) => {
+      const result = await withDb(async ({ db }) => {
         let item;
         if (params.itemId) {
           const result = await db
@@ -54,11 +55,11 @@ export const addTags = defineSkill({
 
         if (!item) {
           return {
-            success: false,
+            found: false,
             error: `Item not found${
               params.url ? ` for URL: ${params.url}` : ""
             }`,
-          };
+          } as const;
         }
 
         const existingTagLinks = await db
@@ -117,19 +118,44 @@ export const addTags = defineSkill({
         }
 
         return {
-          success: true,
-          data: {
-            itemId: item.id,
-            addedTags,
-            existingTags,
-            allTags,
-          },
-          message:
-            addedTags.length > 0
-              ? `Added ${addedTags.length} tag(s): ${addedTags.join(", ")}`
-              : "No new tags added (all tags already existed)",
-        };
+          found: true,
+          itemId: item.id,
+          addedTags,
+          existingTags,
+          allTags,
+        } as const;
       });
+
+      if (!result.found) {
+        return {
+          success: false,
+          error: result.error,
+        };
+      }
+
+      // Only regenerate if we actually added new tags
+      if (result.addedTags.length > 0) {
+        try {
+          await regenerateEmbedding(result.itemId);
+        } catch (err) {
+          console.error("Failed to regenerate embedding:", err);
+          // Don't fail - tags were added successfully
+        }
+      }
+
+      return {
+        success: true,
+        data: {
+          itemId: result.itemId,
+          addedTags: result.addedTags,
+          existingTags: result.existingTags,
+          allTags: result.allTags,
+        },
+        message:
+          result.addedTags.length > 0
+            ? `Added ${result.addedTags.length} tag(s): ${result.addedTags.join(", ")}`
+            : "No new tags added (all tags already existed)",
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {

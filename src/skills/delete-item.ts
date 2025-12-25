@@ -31,7 +31,7 @@ interface DeleteItemResult {
 const DATA_DIR = join(process.cwd(), "data");
 
 /**
- * Delete assets associated with an item (screenshot, images)
+ * Delete assets associated with an item (thumbnail, images)
  * Returns list of deleted file paths
  */
 async function deleteAssets(metadata: ItemMetadata | null): Promise<string[]> {
@@ -39,11 +39,11 @@ async function deleteAssets(metadata: ItemMetadata | null): Promise<string[]> {
 
   const deleted: string[] = [];
 
-  // Delete screenshot (stored as full path like data/screenshots/{id}.png)
-  if (metadata.screenshot) {
+  // Delete thumbnail (stored as full path like data/thumbnails/{id}.png)
+  if (metadata.thumbnail) {
     try {
-      await unlink(metadata.screenshot);
-      deleted.push(metadata.screenshot);
+      await unlink(metadata.thumbnail);
+      deleted.push(metadata.thumbnail);
     } catch {
       // File might not exist, that's fine
     }

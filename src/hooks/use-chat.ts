@@ -15,8 +15,16 @@ export interface ImageAttachment {
   mediaType: ImageMediaType;
 }
 
+export interface ToolCallStartEvent {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
 interface UseChatOptions {
   onError?: (error: string) => void;
+  onToolCallStart?: (toolCall: ToolCallStartEvent) => void;
+  onToolCallResult?: (toolCallId: string, success: boolean) => void;
 }
 
 interface UseChatReturn {
@@ -167,6 +175,8 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
                       }
                       return updated;
                     });
+                    // Notify parent of tool call start
+                    options.onToolCallStart?.(event.toolCall);
                     break;
 
                   case "tool_call_result": {
@@ -192,6 +202,8 @@ export function useChat(options: UseChatOptions = {}): UseChatReturn {
                         }
                         return updated;
                       });
+                      // Notify parent of tool call result
+                      options.onToolCallResult?.(event.toolCallId, !event.error);
                     }
                     break;
                   }

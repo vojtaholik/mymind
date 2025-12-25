@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useChat, type ImageAttachment } from "@/hooks/use-chat";
+import { useChat, type ImageAttachment, type ToolCallStartEvent } from "@/hooks/use-chat";
 import type { ChatMessage, ToolCall, ImageMediaType } from "@/types/chat";
 
 interface ChatModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onToolCallStart?: (toolCall: ToolCallStartEvent) => void;
+  onToolCallResult?: (toolCallId: string, success: boolean) => void;
 }
 
 const ACCEPTED_IMAGE_TYPES: ImageMediaType[] = [
@@ -16,8 +18,11 @@ const ACCEPTED_IMAGE_TYPES: ImageMediaType[] = [
   "image/webp",
 ];
 
-export function ChatModal({ isOpen, onClose }: ChatModalProps) {
-  const { messages, isLoading, error, sendMessage, clearMessages } = useChat();
+export function ChatModal({ isOpen, onClose, onToolCallStart, onToolCallResult }: ChatModalProps) {
+  const { messages, isLoading, error, sendMessage, clearMessages } = useChat({
+    onToolCallStart,
+    onToolCallResult,
+  });
   const [input, setInput] = useState("");
   const [pendingImage, setPendingImage] = useState<ImageAttachment | null>(
     null

@@ -46,3 +46,6 @@ next-env.d.ts
 
 #scraped data (screenshots, images)
 /data/
+
+/desktop/node_modules
+/desktop/src-tauri

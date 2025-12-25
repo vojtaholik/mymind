@@ -96,7 +96,7 @@ export interface ItemMetadata {
   favicon?: string;
   lang?: string;
   // Visual capture
-  screenshot?: string;
+  thumbnail?: string;
   images?: string[];
   // Image-specific
   imagePath?: string;

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { randomUUID } from "crypto";
 import { listItems, saveBookmark, deleteItem } from "@/skills";
+import { addPending, removePending, getPending, hasPending } from "@/lib/pending-store";
 
 export const dynamic = "force-dynamic";
 
@@ -50,20 +52,44 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  // Include pending items in response
+  const pending = getPending();
+
   return NextResponse.json({
     success: true,
     items: result.data.items,
+    pending,
     total: result.data.total,
     hasMore: result.data.hasMore,
   });
 }
 
 export async function POST(request: NextRequest) {
+  const pendingId = randomUUID();
+  
   try {
     const body = await request.json();
     const params = SaveBookmarkSchema.parse(body);
 
+    // Check if this URL is already being processed
+    if (hasPending(params.url)) {
+      return NextResponse.json(
+        { success: false, error: "This URL is already being processed" },
+        { status: 409 }
+      );
+    }
+
+    // Add to pending store so UI can show loading card
+    addPending({
+      id: pendingId,
+      type: "bookmark",
+      url: params.url,
+    });
+
     const result = await saveBookmark.execute(params);
+
+    // Remove from pending store
+    removePending(pendingId);
 
     if (!result.success) {
       return NextResponse.json(
@@ -80,6 +106,9 @@ export async function POST(request: NextRequest) {
       message: result.message,
     });
   } catch (error) {
+    // Always clean up pending state on error
+    removePending(pendingId);
+    
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.issues },

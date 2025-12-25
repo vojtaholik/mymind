@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { Lightbox } from "./lightbox";
 
 interface ItemMetadata {
@@ -8,7 +8,7 @@ interface ItemMetadata {
   siteName?: string;
   favicon?: string;
   ogImage?: string;
-  screenshot?: string;
+  thumbnail?: string;
   images?: string[];
   imagePath?: string;
   mediaType?: string;
@@ -47,6 +47,88 @@ function getImageUrl(localPath: string | undefined): string | null {
     return `/api/images/${match[1]}`;
   }
   return null;
+}
+
+// Generate a deterministic "random" number from a string (for consistent rotations)
+function hashString(str: string): number {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash |= 0;
+  }
+  return hash;
+}
+
+// Generate rotation and offset for stacked images
+function getStackTransform(imagePath: string, index: number): string {
+  const hash = hashString(imagePath + index);
+  // Rotation between -5 and 5 degrees
+  const rotation = ((hash % 100) / 100) * 10 - 5;
+  // Slight offset for depth effect
+  const offsetX = ((hash % 50) / 50) * 6 - 3;
+  const offsetY = ((hash % 30) / 30) * 4 - 2;
+  return `rotate(${rotation}deg) translate(${offsetX}px, ${offsetY}px)`;
+}
+
+// Image stack component - shows images stacked behind the card
+interface ImageStackProps {
+  images: string[];
+  maxVisible?: number;
+}
+
+function ImageStack({ images, maxVisible = 3 }: ImageStackProps) {
+  // Only show up to maxVisible images in the stack
+  const visibleImages = images.slice(0, maxVisible);
+  const remainingCount = images.length - maxVisible;
+
+  if (visibleImages.length === 0) return null;
+
+  return (
+    <div className="absolute inset-0 pointer-events-none">
+      {visibleImages.map((img, index) => {
+        // Stack from back to front: first images are furthest back
+        const zIndex = -visibleImages.length + index;
+        const transform = getStackTransform(img, index);
+        // Each layer is slightly offset to create depth
+        const offsetMultiplier = visibleImages.length - index;
+        const bottomOffset = 4 + offsetMultiplier * 3;
+        const rightOffset = 4 + offsetMultiplier * 2;
+
+        return (
+          <div
+            key={img}
+            className="absolute rounded-xl overflow-hidden border border-border/50 bg-bg-tertiary shadow-sm"
+            style={{
+              zIndex,
+              transform,
+              top: -bottomOffset,
+              left: -rightOffset,
+              right: rightOffset,
+              bottom: bottomOffset,
+              transformOrigin: "center center",
+            }}
+          >
+            <img
+              src={img}
+              alt=""
+              className="w-full h-full object-cover opacity-60"
+              loading="lazy"
+            />
+          </div>
+        );
+      })}
+      {/* Count indicator if there are more images */}
+      {remainingCount > 0 && (
+        <div
+          className="absolute -top-2 -right-2 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[10px] font-medium text-bg-primary shadow-sm"
+          title={`${images.length} images attached`}
+        >
+          +{remainingCount}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function ItemCard({
@@ -89,18 +171,29 @@ export function ItemCard({
     ? Math.round(item.similarity * 100)
     : null;
 
-  const screenshotUrl =
-    isNote || isImage ? null : getImageUrl(item.metadata?.screenshot);
+  // For thumbnails: prefer local file, fallback to ogImage URL
+  const thumbnailUrl =
+    isNote || isImage
+      ? null
+      : getImageUrl(item.metadata?.thumbnail) || item.metadata?.ogImage || null;
   const imagePath = item.metadata?.imagePath;
+
+  // Additional images for the stack effect
+  const additionalImages = useMemo(() => {
+    return item.metadata?.images || [];
+  }, [item.metadata?.images]);
+  const hasImageStack = additionalImages.length > 0;
 
   // Image card variant
   if (isImage) {
     return (
       <>
-        <article
-          className="group h-full flex flex-col justify-between relative overflow-hidden rounded-xl border border-border bg-bg-secondary transition-all hover:border-border-active hover:bg-bg-tertiary cursor-pointer"
-          onClick={handlePreview}
-        >
+        <div className={`relative ${hasImageStack ? "mt-3 ml-3" : ""}`}>
+          {hasImageStack && <ImageStack images={additionalImages} />}
+          <article
+            className="group h-full flex flex-col justify-between relative overflow-hidden rounded-xl border border-border bg-bg-secondary transition-all hover:border-border-active hover:bg-bg-tertiary cursor-pointer"
+            onClick={handlePreview}
+          >
           {/* Action buttons */}
           <div className="absolute right-3 top-3 z-10 flex gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
             <button
@@ -228,6 +321,7 @@ export function ItemCard({
             </div>
           </div>
         </article>
+        </div>
 
         {/* Lightbox */}
         {lightboxOpen && imagePath && (
@@ -244,10 +338,12 @@ export function ItemCard({
   // Note card variant - clicking opens preview
   if (isNote) {
     return (
-      <article
-        className="group h-full flex flex-col justify-between relative overflow-hidden rounded-xl border border-border bg-bg-secondary transition-all hover:border-border-active hover:bg-bg-tertiary cursor-pointer"
-        onClick={handlePreview}
-      >
+      <div className={`relative ${hasImageStack ? "mt-3 ml-3" : ""}`}>
+        {hasImageStack && <ImageStack images={additionalImages} />}
+        <article
+          className="group h-full flex flex-col justify-between relative overflow-hidden rounded-xl border border-border bg-bg-secondary transition-all hover:border-border-active hover:bg-bg-tertiary cursor-pointer"
+          onClick={handlePreview}
+        >
         {/* Action buttons */}
         <div className="absolute right-3 top-3 z-10 flex gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
           <button
@@ -358,17 +454,20 @@ export function ItemCard({
           </div>
         </div>
       </article>
+      </div>
     );
   }
 
   // Bookmark card variant
-  // Screenshot clicks → external URL
+  // Thumbnail clicks → external URL
   // Rest of card clicks → preview
   return (
-    <article
-      className="group h-full flex flex-col justify-between relative overflow-hidden rounded-xl border border-border bg-bg-secondary transition-all hover:border-border-active hover:bg-bg-tertiary cursor-pointer"
-      onClick={handlePreview}
-    >
+    <div className={`relative ${hasImageStack ? "mt-3 ml-3" : ""}`}>
+      {hasImageStack && <ImageStack images={additionalImages} />}
+      <article
+        className="group h-full flex flex-col justify-between relative overflow-hidden rounded-xl border border-border bg-bg-secondary transition-all hover:border-border-active hover:bg-bg-tertiary cursor-pointer"
+        onClick={handlePreview}
+      >
       {/* Action buttons */}
       <div className="absolute right-3 top-3 z-10 flex gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
         <button
@@ -421,8 +520,8 @@ export function ItemCard({
         </div>
       )}
 
-      {/* Screenshot preview - clicking opens external URL */}
-      {screenshotUrl && !imageError && (
+      {/* Thumbnail preview - clicking opens external URL */}
+      {thumbnailUrl && !imageError && (
         <a
           href={item.url}
           target="_blank"
@@ -431,7 +530,7 @@ export function ItemCard({
           className="relative aspect-video w-full overflow-hidden bg-bg-tertiary block"
         >
           <img
-            src={screenshotUrl}
+            src={thumbnailUrl}
             alt=""
             className="h-full w-full object-cover object-top"
             loading="lazy"
@@ -516,6 +615,7 @@ export function ItemCard({
         </div>
       </div>
     </article>
+    </div>
   );
 }
 

@@ -95,12 +95,20 @@ body {
   50% { box-shadow: 0 0 0 4px rgba(34, 211, 238, 0); }
 }
 
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+
 .animate-fade-in {
   animation: fadeIn 0.3s ease-out forwards;
 }
 
 .animate-pulse-glow {
   animation: pulse-glow 2s infinite;
+}
+
+.animate-shimmer {
+  animation: shimmer 1.5s infinite;
 }
 
 /* Stagger children */

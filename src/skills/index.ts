@@ -10,6 +10,7 @@ import { saveImage } from "./save-image";
 import { search } from "./search";
 import { listItems } from "./list-items";
 import { addTags } from "./add-tags";
+import { setTags } from "./set-tags";
 import { deleteItem } from "./delete-item";
 
 // Register all skills
@@ -20,6 +21,7 @@ const skills: Skill[] = [
   search,
   listItems,
   addTags,
+  setTags,
   deleteItem,
 ];
 
@@ -84,6 +86,7 @@ export { saveImage } from "./save-image";
 export { search } from "./search";
 export { listItems } from "./list-items";
 export { addTags } from "./add-tags";
+export { setTags } from "./set-tags";
 export { deleteItem } from "./delete-item";
 
 // Export types

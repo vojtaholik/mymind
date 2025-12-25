@@ -7,7 +7,7 @@ interface ItemMetadata {
   siteName?: string;
   favicon?: string;
   ogImage?: string;
-  screenshot?: string;
+  thumbnail?: string;
   images?: string[];
   imagePath?: string;
   mediaType?: string;
@@ -37,6 +37,16 @@ interface ItemModalProps {
   initialMode?: "view" | "edit";
 }
 
+// New image to be added (base64 or URL)
+interface NewImage {
+  id: string; // temp ID for tracking
+  type: "base64" | "url";
+  data?: string; // base64 data
+  mediaType?: string;
+  url?: string;
+  preview: string; // for display
+}
+
 // Convert local file path to API route
 function getImageUrl(localPath: string | undefined): string | null {
   if (!localPath) return null;
@@ -56,6 +66,24 @@ function formatDate(dateString: string): string {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+// Check if a string looks like a URL
+function isImageUrl(str: string): boolean {
+  try {
+    const url = new URL(str.trim());
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      /\.(jpg|jpeg|png|gif|webp)$/i.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Generate a simple unique ID
+function generateTempId(): string {
+  return Math.random().toString(36).slice(2, 10);
 }
 
 export function ItemModal({
@@ -79,15 +107,23 @@ export function ItemModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Screenshot state
-  const [newScreenshot, setNewScreenshot] = useState<{
+  // Thumbnail state (for bookmarks)
+  const [newThumbnail, setNewThumbnail] = useState<{
     data: string;
     mediaType: string;
     preview: string;
   } | null>(null);
-  const [removeScreenshot, setRemoveScreenshot] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const dropZoneRef = useRef<HTMLDivElement>(null);
+  const [removeThumbnail, setRemoveThumbnail] = useState(false);
+  const [isDraggingThumbnail, setIsDraggingThumbnail] = useState(false);
+  const thumbnailDropZoneRef = useRef<HTMLDivElement>(null);
+
+  // Additional images state (for all types)
+  const [newImages, setNewImages] = useState<NewImage[]>([]);
+  const [imagesToRemove, setImagesToRemove] = useState<string[]>([]);
+  const [isDraggingImages, setIsDraggingImages] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [loadingImageUrl, setLoadingImageUrl] = useState(false);
+  const imagesDropZoneRef = useRef<HTMLDivElement>(null);
 
   const isBookmark = item.type === "bookmark";
   const isNote = item.type === "note";
@@ -97,18 +133,26 @@ export function ItemModal({
     ? new URL(item.url).hostname.replace("www.", "")
     : null;
 
-  const screenshotUrl = getImageUrl(item.metadata?.screenshot);
+  const thumbnailUrl = getImageUrl(item.metadata?.thumbnail);
   const imagePath = item.metadata?.imagePath;
 
-  // Reset edit state when item changes or mode changes to edit
+  // Get existing images that haven't been marked for removal
+  const existingImages = (item.metadata?.images || []).filter(
+    (img) => !imagesToRemove.includes(img)
+  );
+
+  // Reset edit state when item changes
   useEffect(() => {
     setTitle(item.title || "");
     setDescription(item.description || "");
     setUrl(item.url || "");
     setNotes(item.metadata?.notes || "");
     setTagsInput(item.tags.join(", "));
-    setNewScreenshot(null);
-    setRemoveScreenshot(false);
+    setNewThumbnail(null);
+    setRemoveThumbnail(false);
+    setNewImages([]);
+    setImagesToRemove([]);
+    setImageUrlInput("");
     setError(null);
   }, [item]);
 
@@ -119,8 +163,8 @@ export function ItemModal({
     }
   }, [isOpen, initialMode]);
 
-  // Process file to base64
-  const processFile = useCallback(async (file: File) => {
+  // Process file to base64 for thumbnail
+  const processThumbnailFile = useCallback(async (file: File) => {
     if (!file.type.startsWith("image/")) {
       setError("Only image files are supported");
       return;
@@ -130,19 +174,74 @@ export function ItemModal({
     reader.onload = (e) => {
       const dataUrl = e.target?.result as string;
       const base64 = dataUrl.split(",")[1];
-      setNewScreenshot({
+      setNewThumbnail({
         data: base64,
         mediaType: file.type,
         preview: dataUrl,
       });
-      setRemoveScreenshot(false);
+      setRemoveThumbnail(false);
       setError(null);
     };
     reader.readAsDataURL(file);
   }, []);
 
-  // Handle paste
-  const handlePaste = useCallback(
+  // Process file to base64 for additional images
+  const processImageFile = useCallback(async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const dataUrl = e.target?.result as string;
+      const base64 = dataUrl.split(",")[1];
+      setNewImages((prev) => [
+        ...prev,
+        {
+          id: generateTempId(),
+          type: "base64",
+          data: base64,
+          mediaType: file.type,
+          preview: dataUrl,
+        },
+      ]);
+      setError(null);
+    };
+    reader.readAsDataURL(file);
+  }, []);
+
+  // Add image from URL
+  const addImageFromUrl = useCallback(async (imageUrl: string) => {
+    const trimmedUrl = imageUrl.trim();
+    if (!trimmedUrl) return;
+
+    // Check if URL looks like an image
+    if (!isImageUrl(trimmedUrl)) {
+      setError("URL doesn't appear to be an image (jpg, png, gif, webp)");
+      return;
+    }
+
+    setLoadingImageUrl(true);
+    try {
+      // Add as URL type - backend will fetch it
+      setNewImages((prev) => [
+        ...prev,
+        {
+          id: generateTempId(),
+          type: "url",
+          url: trimmedUrl,
+          preview: trimmedUrl, // Use URL as preview
+        },
+      ]);
+      setImageUrlInput("");
+      setError(null);
+    } finally {
+      setLoadingImageUrl(false);
+    }
+  }, []);
+
+  // Handle paste for thumbnail zone
+  const handleThumbnailPaste = useCallback(
     (e: ClipboardEvent) => {
       if (mode !== "edit") return;
       const items = e.clipboardData?.items;
@@ -153,39 +252,112 @@ export function ItemModal({
           e.preventDefault();
           const file = clipItem.getAsFile();
           if (file) {
-            processFile(file);
+            processThumbnailFile(file);
           }
           return;
         }
       }
     },
-    [processFile, mode]
+    [processThumbnailFile, mode]
   );
 
-  // Set up paste listener
+  // Handle paste for images zone - supports multiple images
+  const handleImagesPaste = useCallback(
+    (e: ClipboardEvent) => {
+      if (mode !== "edit") return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+
+      // Check for image data first
+      for (const clipItem of items) {
+        if (clipItem.type.startsWith("image/")) {
+          e.preventDefault();
+          const file = clipItem.getAsFile();
+          if (file) {
+            processImageFile(file);
+          }
+          return;
+        }
+      }
+
+      // Check for text (might be URL)
+      for (const clipItem of items) {
+        if (clipItem.type === "text/plain") {
+          clipItem.getAsString((text) => {
+            if (isImageUrl(text)) {
+              addImageFromUrl(text);
+            }
+          });
+          return;
+        }
+      }
+    },
+    [processImageFile, addImageFromUrl, mode]
+  );
+
+  // Set up paste listeners
   useEffect(() => {
-    const dropZone = dropZoneRef.current;
-    if (!dropZone || !isOpen || mode !== "edit") return;
+    const thumbnailZone = thumbnailDropZoneRef.current;
+    const imagesZone = imagesDropZoneRef.current;
 
-    dropZone.addEventListener("paste", handlePaste as EventListener);
+    if (!isOpen || mode !== "edit") return;
+
+    if (thumbnailZone) {
+      thumbnailZone.addEventListener(
+        "paste",
+        handleThumbnailPaste as EventListener
+      );
+    }
+    if (imagesZone) {
+      imagesZone.addEventListener("paste", handleImagesPaste as EventListener);
+    }
+
     return () => {
-      dropZone.removeEventListener("paste", handlePaste as EventListener);
+      if (thumbnailZone) {
+        thumbnailZone.removeEventListener(
+          "paste",
+          handleThumbnailPaste as EventListener
+        );
+      }
+      if (imagesZone) {
+        imagesZone.removeEventListener(
+          "paste",
+          handleImagesPaste as EventListener
+        );
+      }
     };
-  }, [isOpen, handlePaste, mode]);
+  }, [isOpen, handleThumbnailPaste, handleImagesPaste, mode]);
 
-  // Handle drop
-  const handleDrop = useCallback(
+  // Handle drop for thumbnail
+  const handleThumbnailDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      setIsDragging(false);
+      setIsDraggingThumbnail(false);
 
       const files = e.dataTransfer.files;
       if (files.length > 0) {
-        processFile(files[0]);
+        processThumbnailFile(files[0]);
       }
     },
-    [processFile]
+    [processThumbnailFile]
+  );
+
+  // Handle drop for additional images - supports multiple
+  const handleImagesDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingImages(false);
+
+      const files = e.dataTransfer.files;
+      for (let i = 0; i < files.length; i++) {
+        if (files[i].type.startsWith("image/")) {
+          processImageFile(files[i]);
+        }
+      }
+    },
+    [processImageFile]
   );
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -193,18 +365,42 @@ export function ItemModal({
     e.stopPropagation();
   }, []);
 
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
+  const handleThumbnailDragEnter = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsDragging(true);
+    setIsDraggingThumbnail(true);
   }, []);
 
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
+  const handleThumbnailDragLeave = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (e.currentTarget === e.target) {
-      setIsDragging(false);
+      setIsDraggingThumbnail(false);
     }
+  }, []);
+
+  const handleImagesDragEnter = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingImages(true);
+  }, []);
+
+  const handleImagesDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget === e.target) {
+      setIsDraggingImages(false);
+    }
+  }, []);
+
+  // Remove a new image (not yet saved)
+  const removeNewImage = useCallback((id: string) => {
+    setNewImages((prev) => prev.filter((img) => img.id !== id));
+  }, []);
+
+  // Mark an existing image for removal
+  const markImageForRemoval = useCallback((imagePath: string) => {
+    setImagesToRemove((prev) => [...prev, imagePath]);
   }, []);
 
   // Handle save
@@ -218,13 +414,35 @@ export function ItemModal({
         .map((t) => t.trim())
         .filter(Boolean);
 
+      // Build add images payload
+      const addImages = newImages.map((img) => {
+        if (img.type === "base64") {
+          return {
+            type: "base64" as const,
+            data: img.data!,
+            mediaType: img.mediaType as
+              | "image/jpeg"
+              | "image/png"
+              | "image/gif"
+              | "image/webp",
+          };
+        } else {
+          return {
+            type: "url" as const,
+            url: img.url!,
+          };
+        }
+      });
+
       const updatePayload: {
         title?: string;
         description?: string;
         url?: string;
         notes?: string;
         tags?: string[];
-        screenshot?: { data: string; mediaType: string } | null;
+        thumbnail?: { data: string; mediaType: string } | null;
+        addImages?: typeof addImages;
+        removeImages?: string[];
       } = {
         title,
         description,
@@ -233,13 +451,21 @@ export function ItemModal({
         tags: parsedTags,
       };
 
-      if (newScreenshot) {
-        updatePayload.screenshot = {
-          data: newScreenshot.data,
-          mediaType: newScreenshot.mediaType,
+      if (newThumbnail) {
+        updatePayload.thumbnail = {
+          data: newThumbnail.data,
+          mediaType: newThumbnail.mediaType,
         };
-      } else if (removeScreenshot) {
-        updatePayload.screenshot = null;
+      } else if (removeThumbnail) {
+        updatePayload.thumbnail = null;
+      }
+
+      // Add images to add/remove
+      if (addImages.length > 0) {
+        updatePayload.addImages = addImages;
+      }
+      if (imagesToRemove.length > 0) {
+        updatePayload.removeImages = imagesToRemove;
       }
 
       const res = await fetch(`/api/items/${item.id}`, {
@@ -268,8 +494,10 @@ export function ItemModal({
     url,
     notes,
     tagsInput,
-    newScreenshot,
-    removeScreenshot,
+    newThumbnail,
+    removeThumbnail,
+    newImages,
+    imagesToRemove,
     onSave,
     onClose,
   ]);
@@ -325,11 +553,11 @@ export function ItemModal({
     onDelete();
   };
 
-  // Screenshot display
-  const currentScreenshotUrl = getImageUrl(item.metadata?.screenshot);
-  const showScreenshot =
-    newScreenshot?.preview ||
-    (!removeScreenshot && currentScreenshotUrl) ||
+  // Thumbnail display
+  const currentThumbnailUrl = getImageUrl(item.metadata?.thumbnail);
+  const showThumbnail =
+    newThumbnail?.preview ||
+    (!removeThumbnail && currentThumbnailUrl) ||
     null;
 
   if (!isOpen) return null;
@@ -343,11 +571,11 @@ export function ItemModal({
         className="relative w-full max-w-2xl max-h-[90vh] overflow-hidden rounded-xl border border-border bg-bg-secondary flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Screenshot/Image header (view mode only) */}
-        {mode === "view" && (screenshotUrl || imagePath) && (
+        {/* Thumbnail/Image header (view mode only) */}
+        {mode === "view" && (thumbnailUrl || imagePath) && (
           <div className="relative w-full shrink-0">
             <img
-              src={isImage ? imagePath! : screenshotUrl!}
+              src={isImage ? imagePath! : thumbnailUrl!}
               alt={item.title || "Preview"}
               className="w-full max-h-72 object-cover object-top"
             />
@@ -512,30 +740,30 @@ export function ItemModal({
               )}
 
               <div className="space-y-4 mt-6">
-                {/* Screenshot (only for bookmarks) */}
+                {/* Thumbnail (only for bookmarks) */}
                 {isBookmark && (
                   <div>
                     <label className="mb-1.5 block text-xs font-medium text-text-muted">
-                      Screenshot
+                      Thumbnail
                     </label>
                     <div
-                      ref={dropZoneRef}
+                      ref={thumbnailDropZoneRef}
                       tabIndex={0}
-                      onDrop={handleDrop}
+                      onDrop={handleThumbnailDrop}
                       onDragOver={handleDragOver}
-                      onDragEnter={handleDragEnter}
-                      onDragLeave={handleDragLeave}
+                      onDragEnter={handleThumbnailDragEnter}
+                      onDragLeave={handleThumbnailDragLeave}
                       className={`relative cursor-pointer rounded-lg border-2 border-dashed transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg-secondary ${
-                        isDragging
+                        isDraggingThumbnail
                           ? "border-accent bg-accent/10"
                           : "border-border hover:border-border-active"
                       }`}
                     >
-                      {showScreenshot ? (
+                      {showThumbnail ? (
                         <div className="relative">
                           <img
-                            src={showScreenshot}
-                            alt="Screenshot preview"
+                            src={showThumbnail}
+                            alt="Thumbnail preview"
                             className="w-full rounded-lg object-cover"
                             style={{ maxHeight: "200px" }}
                           />
@@ -548,14 +776,14 @@ export function ItemModal({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (newScreenshot) {
-                                setNewScreenshot(null);
+                              if (newThumbnail) {
+                                setNewThumbnail(null);
                               } else {
-                                setRemoveScreenshot(true);
+                                setRemoveThumbnail(true);
                               }
                             }}
                             className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-lg bg-bg-primary/80 text-text-muted transition-colors hover:bg-red-500/20 hover:text-red-400"
-                            title="Remove screenshot"
+                            title="Remove thumbnail"
                           >
                             <svg
                               width="14"
@@ -604,6 +832,178 @@ export function ItemModal({
                     </div>
                   </div>
                 )}
+
+                {/* Additional Images (all item types) */}
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-text-muted">
+                    Additional Images
+                  </label>
+
+                  {/* Existing + New images grid */}
+                  {(existingImages.length > 0 || newImages.length > 0) && (
+                    <div className="mb-3 grid grid-cols-4 gap-2">
+                      {/* Existing images */}
+                      {existingImages.map((imgPath) => (
+                        <div
+                          key={imgPath}
+                          className="group relative aspect-square overflow-hidden rounded-lg bg-bg-tertiary"
+                        >
+                          <img
+                            src={imgPath}
+                            alt="Attached image"
+                            className="h-full w-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => markImageForRemoval(imgPath)}
+                            className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md bg-bg-primary/80 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/20 hover:text-red-400"
+                            title="Remove image"
+                          >
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                            >
+                              <line x1="18" y1="6" x2="6" y2="18" />
+                              <line x1="6" y1="6" x2="18" y2="18" />
+                            </svg>
+                          </button>
+                        </div>
+                      ))}
+
+                      {/* New images (not yet saved) */}
+                      {newImages.map((img) => (
+                        <div
+                          key={img.id}
+                          className="group relative aspect-square overflow-hidden rounded-lg bg-bg-tertiary"
+                        >
+                          <img
+                            src={img.preview}
+                            alt="New image"
+                            className="h-full w-full object-cover"
+                            onError={(e) => {
+                              // For URL images that fail to load
+                              (e.target as HTMLImageElement).src =
+                                "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect fill='%23333' width='100' height='100'/%3E%3Ctext fill='%23666' x='50' y='50' text-anchor='middle' dy='.3em'%3E?%3C/text%3E%3C/svg%3E";
+                            }}
+                          />
+                          <div className="absolute inset-0 flex items-center justify-center bg-accent/10 opacity-0 group-hover:opacity-0">
+                            <span className="rounded bg-accent px-1.5 py-0.5 text-xs text-bg-primary">
+                              New
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeNewImage(img.id)}
+                            className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md bg-bg-primary/80 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/20 hover:text-red-400"
+                            title="Remove image"
+                          >
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                            >
+                              <line x1="18" y1="6" x2="6" y2="18" />
+                              <line x1="6" y1="6" x2="18" y2="18" />
+                            </svg>
+                          </button>
+                          {/* New badge */}
+                          <span className="absolute bottom-1 left-1 rounded bg-accent/90 px-1.5 py-0.5 text-[10px] font-medium text-bg-primary">
+                            new
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Drop zone for adding images */}
+                  <div
+                    ref={imagesDropZoneRef}
+                    tabIndex={0}
+                    onDrop={handleImagesDrop}
+                    onDragOver={handleDragOver}
+                    onDragEnter={handleImagesDragEnter}
+                    onDragLeave={handleImagesDragLeave}
+                    className={`relative cursor-pointer rounded-lg border-2 border-dashed transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg-secondary ${
+                      isDraggingImages
+                        ? "border-accent bg-accent/10"
+                        : "border-border hover:border-border-active"
+                    }`}
+                  >
+                    <div className="flex flex-col items-center justify-center py-6 text-center">
+                      <svg
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        className="mb-2 text-text-muted"
+                      >
+                        <rect
+                          x="3"
+                          y="3"
+                          width="18"
+                          height="18"
+                          rx="2"
+                          ry="2"
+                        />
+                        <circle cx="8.5" cy="8.5" r="1.5" />
+                        <polyline points="21 15 16 10 5 21" />
+                      </svg>
+                      <p className="text-sm text-text-muted">
+                        Drop images or{" "}
+                        <span className="text-accent">paste (⌘V)</span>
+                      </p>
+                      <p className="mt-1 text-xs text-text-muted/60">
+                        Multiple images supported
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* URL input */}
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="url"
+                      value={imageUrlInput}
+                      onChange={(e) => setImageUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addImageFromUrl(imageUrlInput);
+                        }
+                      }}
+                      onPaste={(e) => {
+                        const text = e.clipboardData.getData("text");
+                        if (isImageUrl(text)) {
+                          e.preventDefault();
+                          addImageFromUrl(text);
+                        }
+                      }}
+                      className="flex-1 rounded-lg border border-border bg-bg-tertiary px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none font-mono"
+                      placeholder="Paste image URL..."
+                      disabled={loadingImageUrl}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => addImageFromUrl(imageUrlInput)}
+                      disabled={!imageUrlInput.trim() || loadingImageUrl}
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs text-text-secondary transition-colors hover:border-border-active hover:text-text-primary disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {loadingImageUrl ? (
+                        <div className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                      ) : (
+                        "Add"
+                      )}
+                    </button>
+                  </div>
+                </div>
 
                 {/* Title */}
                 <div>

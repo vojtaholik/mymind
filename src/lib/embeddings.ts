@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { withDb } from "@/db/client";
+import { items, tags, itemTags, type Item, type ItemMetadata } from "@/db/schema";
 
 // OpenAI embedding model
 const EMBEDDING_MODEL = "text-embedding-3-small" as const;
@@ -86,3 +89,88 @@ export async function embedQuery(query: string): Promise<EmbeddingResult> {
 
 // Export constants
 export { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS };
+
+/**
+ * Regenerate embedding for an existing item.
+ * Call this when title, description, notes, or tags change.
+ */
+export async function regenerateEmbedding(itemId: string): Promise<void> {
+  await withDb(async ({ db }) => {
+    // Fetch the item
+    const [item] = await db
+      .select()
+      .from(items)
+      .where(eq(items.id, itemId))
+      .limit(1);
+
+    if (!item) {
+      throw new Error(`Item not found: ${itemId}`);
+    }
+
+    // Fetch tags for this item
+    const tagRecords = await db
+      .select({ name: tags.name })
+      .from(itemTags)
+      .innerJoin(tags, eq(itemTags.tagId, tags.id))
+      .where(eq(itemTags.itemId, itemId));
+
+    const tagNames = tagRecords.map((t) => t.name);
+
+    // Build text for embedding based on item type
+    const text = buildEmbeddingText(item, tagNames);
+
+    // Generate new embedding
+    console.log(`Regenerating embedding for item ${itemId}...`);
+    const { embedding } = await embed(text);
+
+    // Update the item
+    await db
+      .update(items)
+      .set({ embedding, updatedAt: new Date() })
+      .where(eq(items.id, itemId));
+
+    console.log(`Embedding regenerated for item ${itemId}`);
+  });
+}
+
+/**
+ * Build the text string used for embedding based on item type.
+ */
+function buildEmbeddingText(item: Item, tagNames: string[]): string {
+  const metadata = (item.metadata || {}) as ItemMetadata;
+  const parts: string[] = [];
+
+  switch (item.type) {
+    case "bookmark":
+      // Title + description/summary + content excerpt
+      if (item.title) parts.push(item.title);
+      if (item.description) parts.push(item.description);
+      if (item.content) {
+        // Use first ~2000 chars of content
+        parts.push(item.content.slice(0, 2000));
+      }
+      break;
+
+    case "image":
+      // Description is the main text for images
+      if (item.description) parts.push(item.description);
+      break;
+
+    case "note":
+      // Full content for notes
+      if (item.content) parts.push(item.content);
+      break;
+  }
+
+  // Add notes if present
+  if (metadata.notes) {
+    parts.push(`Notes: ${metadata.notes}`);
+  }
+
+  // Add tags
+  if (tagNames.length > 0) {
+    parts.push(`Tags: ${tagNames.join(", ")}`);
+  }
+
+  return parts.join("\n\n");
+}

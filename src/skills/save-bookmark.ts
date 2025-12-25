@@ -6,6 +6,7 @@ import { items, tags, itemTags, type Item } from "../db/schema";
 import { scrapeUrl, extractTextForEmbedding } from "../lib/scraper";
 import { embed } from "../lib/embeddings";
 import { summarizePage } from "../lib/summarize";
+import { sanitizeUrl, sanitizeContent } from "../lib/sanitize";
 
 const SaveBookmarkParamsSchema = z.object({
   url: z.string().url().describe("The URL to bookmark"),
@@ -37,12 +38,18 @@ export const saveBookmark = defineSkill({
     params: SaveBookmarkParams
   ): Promise<SkillResult<SaveBookmarkResult>> {
     try {
+      // Sanitize URL first - strip tracking params
+      const cleanUrl = sanitizeUrl(params.url);
+      if (cleanUrl !== params.url) {
+        console.log(`Sanitized URL: ${params.url} → ${cleanUrl}`);
+      }
+
       // Check if URL already exists first
       const existingItem = await withDb(async ({ db }) => {
         const existing = await db
           .select()
           .from(items)
-          .where(eq(items.url, params.url))
+          .where(eq(items.url, cleanUrl))
           .limit(1);
         return existing[0] ?? null;
       });
@@ -67,17 +74,33 @@ export const saveBookmark = defineSkill({
       }
 
       // Scrape the URL (outside DB connection)
-      console.log(`Scraping ${params.url}...`);
-      const scraped = await scrapeUrl(params.url);
+      console.log(`Scraping ${cleanUrl}...`);
+      const scraped = await scrapeUrl(cleanUrl);
 
-      // Generate AI summary and auto-tags (outside DB connection)
-      console.log("Generating summary and tags...");
-      const { summary, tags: autoTags } = await summarizePage({
-        title: scraped.title,
-        description: scraped.description,
+      // Sanitize content - detect and null anti-bot garbage
+      const sanitized = sanitizeContent({
         textContent: scraped.textContent,
-        url: params.url,
+        description: scraped.description,
+        content: scraped.content,
       });
+
+      // Generate AI summary and auto-tags only if we have valid content
+      let summary = "";
+      let autoTags: string[] = [];
+
+      if (!sanitized.wasSanitized && sanitized.textContent) {
+        console.log("Generating summary and tags...");
+        const summarizeResult = await summarizePage({
+          title: scraped.title,
+          description: sanitized.description,
+          textContent: sanitized.textContent,
+          url: cleanUrl,
+        });
+        summary = summarizeResult.summary;
+        autoTags = summarizeResult.tags;
+      } else if (sanitized.wasSanitized) {
+        console.log("Skipping summarization due to sanitized content");
+      }
 
       // Merge user-provided tags with auto-generated tags (user tags take priority, deduped)
       const userTags = params.tags ?? [];
@@ -85,7 +108,14 @@ export const saveBookmark = defineSkill({
 
       // Generate embedding (outside DB connection)
       console.log("Generating embedding...");
-      const textForEmbedding = extractTextForEmbedding(scraped);
+      // Use sanitized content for embedding
+      const sanitizedScraped = {
+        ...scraped,
+        textContent: sanitized.textContent,
+        description: sanitized.description,
+        content: sanitized.content,
+      };
+      const textForEmbedding = extractTextForEmbedding(sanitizedScraped);
       const textParts = [textForEmbedding];
       if (params.notes) {
         textParts.push(`Notes: ${params.notes}`);
@@ -105,19 +135,20 @@ export const saveBookmark = defineSkill({
           ogImage: scraped.ogImage ?? undefined,
           favicon: scraped.favicon ?? undefined,
           lang: scraped.lang ?? undefined,
-          screenshot: scraped.screenshot ?? undefined,
+          thumbnail: scraped.thumbnail ?? undefined,
           images: scraped.images.length > 0 ? scraped.images : undefined,
           ...(params.notes ? { notes: params.notes } : {}),
+          ...(sanitized.wasSanitized ? { contentSanitized: true } : {}),
         };
 
         const [newItem] = await db
           .insert(items)
           .values({
             type: "bookmark",
-            url: params.url,
+            url: cleanUrl,
             title: scraped.title,
-            description: summary || scraped.description,
-            content: scraped.textContent,
+            description: summary || sanitized.description,
+            content: sanitized.textContent,
             embedding,
             metadata,
           })
