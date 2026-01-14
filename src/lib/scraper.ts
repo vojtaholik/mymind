@@ -2,6 +2,7 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { z } from "zod";
 import { captureUrl, hashUrl } from "./capture";
+import { captureUrlWithAI } from "./capture-ai";
 
 // GitHub URL patterns
 const GITHUB_REPO_REGEX =
@@ -146,6 +147,8 @@ async function scrapeGitHubRepo(
 export interface ScrapeOptions {
 	/** Use Puppeteer for JS-rendered pages and capture thumbnail/images */
 	capture?: boolean;
+	/** Use AI-powered capture (requires ANTHROPIC_API_KEY) - intelligently dismisses modals/popups */
+	aiCapture?: boolean;
 	/** Bookmark ID for file naming (auto-generated from URL hash if not provided) */
 	bookmarkId?: string;
 }
@@ -238,22 +241,37 @@ export async function scrapeUrl(
 		return scrapeGitHubRepo(parsedUrl, owner, repo, options);
 	}
 
-	const { capture = true, bookmarkId } = options;
+	const { capture = true, aiCapture = false, bookmarkId } = options;
 
 	let html: string;
 	let thumbnail: string | null = null;
 	let images: string[] = [];
 
 	if (capture) {
-		// Use Puppeteer for full capture (JS rendering + thumbnail + images)
-		console.log("Capturing page with Puppeteer...");
-		const captureResult = await captureUrl(
-			parsedUrl,
-			bookmarkId || hashUrl(parsedUrl),
-		);
-		html = captureResult.html;
-		thumbnail = captureResult.thumbnail;
-		images = captureResult.images;
+		// Use AI-powered capture if enabled (chromancer-inspired intelligent automation)
+		if (aiCapture && process.env.ANTHROPIC_API_KEY) {
+			console.log("Capturing page with AI-powered automation...");
+			const captureResult = await captureUrlWithAI(
+				parsedUrl,
+				bookmarkId || hashUrl(parsedUrl),
+			);
+			html = captureResult.html;
+			thumbnail = captureResult.thumbnail;
+			images = captureResult.images;
+			if (captureResult.aiActions && captureResult.aiActions.length > 0) {
+				console.log(`AI executed ${captureResult.aiActions.length} actions`);
+			}
+		} else {
+			// Use standard Puppeteer for full capture (JS rendering + thumbnail + images)
+			console.log("Capturing page with Puppeteer...");
+			const captureResult = await captureUrl(
+				parsedUrl,
+				bookmarkId || hashUrl(parsedUrl),
+			);
+			html = captureResult.html;
+			thumbnail = captureResult.thumbnail;
+			images = captureResult.images;
+		}
 	} else {
 		// Simple fetch (faster but no JS rendering)
 		const response = await fetch(parsedUrl, {
